@@ -13,6 +13,7 @@ work=$(mktemp -d)
 
 readonly net=apptest net_hassio=apptest-hassio
 readonly app_ip=172.31.250.10 app_ip6=fd00:5afe::10 hassio_ip=172.31.251.10
+readonly supervisor_ip=172.31.250.2
 readonly global_ip6=2001:db8::10   # in supervisor.json, but not on the container
 readonly wait_seconds=120
 
@@ -82,10 +83,18 @@ expected=$(sed -nE 's/^ARG ADGUARD_HOME_VERSION="?([^"]+)"?$/\1/p' "$app_dir/Doc
 docker network create --subnet 172.31.250.0/24 --ipv6 --subnet fd00:5afe::/64 "$net" >/dev/null
 docker network create --subnet 172.31.251.0/24 "$net_hassio" >/dev/null
 
-docker run -d --name supervisor --network "$net" --network-alias supervisor \
+docker run -d --name supervisor --network "$net" --ip "$supervisor_ip" \
+    --network-alias supervisor \
     -v "$here/../mock-supervisor/server.py:/server.py:ro" \
     -v "$here/supervisor.json:/routes.json:ro" \
     python:3.13-alpine python3 /server.py /routes.json >/dev/null
+
+# The app asks the Supervisor for its settings first thing, so wait for it.
+for (( waited = 0; ; waited++ )); do
+    curl -fsS -o /dev/null "http://$supervisor_ip/supervisor/ping" && break
+    (( waited < 30 )) || { log "fake Supervisor didn't start"; exit 1; }
+    sleep 1
+done
 
 mkdir -p "$work/data"
 docker create --name app --network "$net" --ip "$app_ip" --ip6 "$app_ip6" \

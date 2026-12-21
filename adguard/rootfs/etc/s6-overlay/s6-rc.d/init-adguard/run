@@ -100,9 +100,12 @@ if bashio::var.has_value "${schema_version}"; then
         bashio::exit.ok
     fi
 else
-    # No idea what the schema is, might be an old config?
-    # Ensure dummy value exists so AdGuard doesn't kill itself during migration
-    yq --inplace e '.dns.bind_host = "127.0.0.1"' "${CONFIG}"
+    # No schema version: a fresh configuration from the template (or a very
+    # old one). AdGuard Home's migration to schema 8 turns a bind_host into
+    # bind_hosts, replacing the list set below, which left a fresh install
+    # listening on 127.0.0.1 only until its second start. No migration needs
+    # bind_host any more, so remove it rather than set a placeholder.
+    yq --inplace e 'del(.dns.bind_host)' "${CONFIG}"
 fi
 
 # Returns successfully as soon as any interface reports a usable IPv4 address.

@@ -151,8 +151,7 @@ class SyncTests(unittest.TestCase):
         write(self.up / "app/run.sh", "line ONE\nline two\nline three\n")
         (self.up / "app/gone.txt").unlink()
         write(self.up / "app/new.sh", "#!/bin/sh\n")
-        git(self.up, "add", "-A")
-        git(self.up, "update-index", "--chmod=+x", "app/new.sh")
+        (self.up / "app/new.sh").chmod(0o755)
         write(self.up / "app/.README.j2", "changed\n")
         new = commit_all(self.up, "upstream changes")
 

@@ -12,3 +12,5 @@ First release in this repository, based on the
   ([GHSA-8xv2-p3c9-j63f](https://github.com/AdguardTeam/AdGuardHome/security/advisories/GHSA-8xv2-p3c9-j63f)).
 - Start AdGuard Home with `--web-addr`: v1.0 removed `--port` and `--host`.
 - Don't listen on global IPv6 addresses unless `listen_on_global_ipv6` is on.
+- Fix a fresh install listening on `127.0.0.1` only until its second start
+  (also in the community app).
