@@ -72,8 +72,13 @@ check_running_app() {
     docker exec app curl -fsS -o /dev/null http://127.0.0.1:45158/ \
         || { log "web interface not answering"; return 1; }
     # Ingress only lets the Supervisor's address in, so 403 means NGINX is up.
-    local code
-    code=$(curl -s -o /dev/null -w '%{http_code}' "http://$hassio_ip:8099/" || true)
+    # NGINX starts after AdGuard Home answers, so give it a moment.
+    local code waited
+    for (( waited = 0; waited < 30; waited++ )); do
+        code=$(curl -s -o /dev/null -w '%{http_code}' "http://$hassio_ip:8099/" || true)
+        [[ "$code" == "403" ]] && break
+        sleep 1
+    done
     [[ "$code" == "403" ]] || { log "ingress answered $code, expected 403"; return 1; }
     log "web interface and ingress up"
 }
