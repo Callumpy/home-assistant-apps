@@ -17,7 +17,7 @@ permissions: {}
 jobs:
   sync:
     name: Merge upstream into ${{ inputs.app }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       pull-requests: read
@@ -82,7 +82,7 @@ jobs:
     name: Land on main
     needs: [sync, test]
     if: needs.test.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       actions: write
@@ -117,7 +117,7 @@ jobs:
     if: >-
       always() && needs.sync.outputs.changed == 'true' &&
       (needs.sync.outputs.conflicts != '' || needs.test.result == 'failure')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       pull-requests: write
@@ -166,7 +166,7 @@ jobs:
     name: Alert on failure
     needs: [sync, land]
     if: failure()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
