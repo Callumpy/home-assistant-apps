@@ -120,6 +120,7 @@ class Sync:
         target = self.repo / self.app / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
+        target.chmod(0o755 if mode == "100755" else 0o644)
         run("git", "add", "--", f"{self.app}/{rel}", cwd=self.repo)
         if mode == "100755":
             run("git", "update-index", "--chmod=+x", "--", f"{self.app}/{rel}", cwd=self.repo)
