@@ -16,7 +16,7 @@ jobs:
       startsWith(github.head_ref, 'renovate/') &&
       contains(github.event.pull_request.labels.*.name, 'major') &&
       (github.event.action == 'opened' || github.event.label.name == 'major')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
