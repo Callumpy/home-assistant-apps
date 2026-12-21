@@ -1,0 +1,127 @@
+---
+# Build an app's image for each architecture in its config.yaml, on a native
+# runner, start it with .github/tests/<app>/test.sh, and (when releasing) push
+# it to GHCR. Called by ci.yaml, release.yaml and sync-app.yaml.
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: App folder
+        type: string
+        required: true
+      ref:
+        description: Commit to build (default the triggering one)
+        type: string
+        default: ""
+      version:
+        description: Version to tag (default the one in config.yaml)
+        type: string
+        default: ""
+      push:
+        description: Push the image to GHCR
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  arches:
+    name: Architectures
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      arches: ${{ steps.arches.outputs.arches }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - id: arches
+        env:
+          APP: ${{ inputs.app }}
+        run: echo "arches=$(yq -o=json -I=0 '.arch' "$APP/config.yaml")" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ inputs.app }} (${{ matrix.arch }})
+    needs: arches
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.arches.outputs.arches) }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      APP: ${{ inputs.app }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Read build settings
+        id: info
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          version=${VERSION:-$(yq '.version' "$APP/config.yaml")}
+          image=$(yq '.image' "$APP/config.yaml" | sed "s/{arch}/$ARCH/")
+          {
+            echo "version=$version"
+            echo "image=${image,,}"
+            echo "build_from=$(yq ".build_from.$ARCH" "$APP/build.yaml")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          VERSION: ${{ steps.info.outputs.version }}
+          IMAGE: ${{ steps.info.outputs.image }}
+          BUILD_FROM: ${{ steps.info.outputs.build_from }}
+        run: |
+          docker build --pull \
+            --build-arg BUILD_FROM="$BUILD_FROM" \
+            --build-arg BUILD_ARCH="$ARCH" \
+            --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --build-arg BUILD_REF="$(git rev-parse HEAD)" \
+            --build-arg BUILD_REPOSITORY="$GITHUB_REPOSITORY" \
+            --build-arg BUILD_VERSION="$VERSION" \
+            --build-arg BUILD_NAME="$(yq '.name' "$APP/config.yaml")" \
+            --build-arg BUILD_DESCRIPTION="$(yq '.description' "$APP/config.yaml")" \
+            --tag "$IMAGE:$VERSION" \
+            "$APP"
+
+      - name: Start and test
+        env:
+          IMAGE: ${{ steps.info.outputs.image }}:${{ steps.info.outputs.version }}
+        run: |
+          test=".github/tests/$APP/test.sh"
+          if [[ ! -f "$test" ]]; then
+            echo "::warning::$APP has no start-up test ($test)"
+            exit 0
+          fi
+          bash "$test" "$IMAGE"
+
+      - name: Log in to GHCR
+        if: inputs.push
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        if: inputs.push
+        env:
+          IMAGE: ${{ steps.info.outputs.image }}:${{ steps.info.outputs.version }}
+        run: |
+          # Versions are never overwritten: a published one may be installed.
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "::error::$IMAGE already exists"
+            exit 1
+          fi
+          docker push "$IMAGE"

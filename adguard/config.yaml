@@ -1,9 +1,10 @@
 ---
 name: AdGuard Home
-version: dev
+version: 1.0.2.0
 slug: adguard
 description: Network-wide ads & trackers blocking DNS server
-url: https://github.com/hassio-addons/app-adguard-home
+url: https://github.com/Callumpy/home-assistant-apps/tree/main/adguard
+image: ghcr.io/callumpy/home-assistant-apps/adguard-{arch}
 ingress: true
 ingress_port: 0
 ingress_stream: true
@@ -42,5 +43,6 @@ schema:
   leave_front_door_open: bool?
   safebrowsing_block_host: str?
   parental_block_host: str?
+  listen_on_global_ipv6: bool?
 backup_exclude:
   - "*/adguard/data/querylog.*"

@@ -1,0 +1,144 @@
+---
+# Checks every pull request: lint, the scripts' tests, then build and start
+# each app it changes. "CI passed" is the one check Renovate waits for before
+# auto-merging.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Find changed apps
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      all: ${{ steps.find.outputs.all }}
+      changed: ${{ steps.find.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: find
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          all=$(python3 .github/scripts/apps.py list)
+          if [[ -z "$BASE" ]] || git diff --name-only "$BASE" "$HEAD" | grep -q '^\.github/'; then
+            changed=$all   # run by hand, or the build itself changed: test everything
+          else
+            changed=$(python3 .github/scripts/apps.py changed "$BASE" "$HEAD")
+          fi
+          echo "all=$all" >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "Apps to build: $changed"
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          mapfile -t scripts < <(grep -rlE '^# shellcheck shell=bash|^#!/usr/bin/env bash' \
+            -- */rootfs .github/tests)
+          printf '%s\n' "${scripts[@]}"
+          shellcheck "${scripts[@]}"
+
+  scripts:
+    name: Script tests
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml==6.0.3
+      - working-directory: .github/scripts
+        run: python -m unittest -v
+
+  lint:
+    name: Lint ${{ matrix.app }}
+    needs: changes
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.changes.outputs.all) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: App configuration
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: ./${{ matrix.app }}
+      - name: Dockerfile
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: ./${{ matrix.app }}/Dockerfile
+
+  build:
+    name: Build
+    needs: changes
+    if: needs.changes.outputs.changed != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.changes.outputs.changed) }}
+    permissions:
+      contents: read
+      packages: write # build.yaml asks for it; it only pushes when releasing
+    uses: ./.github/workflows/build.yaml
+    with:
+      app: ${{ matrix.app }}
+
+  passed:
+    name: CI passed
+    needs: [changes, shellcheck, scripts, lint, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [[ "$result" == "success" || "$result" == "skipped" ]] || exit 1
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: failure() && startsWith(github.head_ref, 'renovate/')
+        with:
+          persist-credentials: false
+      - name: Alert about a failing update
+        if: failure() && startsWith(github.head_ref, 'renovate/')
+        uses: ./.github/actions/notify
+        with:
+          title: "home-assistant-apps: update failed CI"
+          description: >-
+            ${{ github.event.pull_request.title }} won't auto-merge:
+            ${{ github.event.pull_request.html_url }}
+          api-key: ${{ secrets.NOTIFIARR_API_KEY }}
+          channel: ${{ secrets.NOTIFIARR_CHANNEL }}

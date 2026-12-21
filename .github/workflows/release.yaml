@@ -1,0 +1,84 @@
+---
+# Release one app: work out its next version, build, test and push the images,
+# then commit the version and changelog to main (which is what makes Home
+# Assistant offer the update) and tag it. Called by deploy.yaml.
+name: Release
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  version:
+    name: Next version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - id: version
+        env:
+          APP: ${{ inputs.app }}
+        run: |
+          version=$(python3 .github/scripts/apps.py next-version "$APP")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Releasing $APP $version"
+
+  build:
+    name: Build
+    needs: version
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build.yaml
+    with:
+      app: ${{ inputs.app }}
+      ref: ${{ needs.version.outputs.sha }}
+      version: ${{ needs.version.outputs.version }}
+      push: true
+
+  publish:
+    name: Publish ${{ needs.version.outputs.version }}
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      APP: ${{ inputs.app }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Commit the version and changelog
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 .github/scripts/apps.py release "$APP" "$VERSION"
+          git add "$APP/config.yaml" "$APP/CHANGELOG.md"
+          git commit -m "chore($APP): release $VERSION"
+          git tag "$APP-$VERSION"
+          # main may have moved since the build started; the release commit
+          # only touches these two files, so rebasing onto it is safe.
+          for attempt in 1 2 3; do
+            if git push --atomic origin HEAD:main "$APP-$VERSION"; then
+              exit 0
+            fi
+            echo "Push attempt $attempt failed; rebasing onto main"
+            git pull --rebase origin main
+            git tag -f "$APP-$VERSION"
+          done
+          exit 1

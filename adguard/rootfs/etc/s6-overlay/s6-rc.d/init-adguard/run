@@ -176,9 +176,18 @@ for interface in "${interfaces[@]}"; do
         # fe80::/10 according to RFC 4193 -> Local link. Add interface to bind to
         if (( (fd == 254) && ( (a2 & 192) == 128) )); then
             hosts+=("${host%/*}%${interface}")
-        else
+        # fc00::/7 according to RFC 4193 -> Unique local. Stable, so bind to it
+        elif (( (fd & 254) == 252 )) \
+            || bashio::config.true 'listen_on_global_ipv6'; then
             # Remove the netmask (for example /64) from the address
             hosts+=("${host%/*}")
+        else
+            # A global address comes from the ISP's prefix, which can change
+            # while the app runs. AdGuard Home only binds at start, so it would
+            # go on listening on an address the host no longer has.
+            bashio::log.info "Not listening on ${host%/*}: global IPv6" \
+                "addresses change with the ISP's prefix." \
+                "See the listen_on_global_ipv6 option."
         fi
     done
 

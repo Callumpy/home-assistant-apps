@@ -1,0 +1,86 @@
+---
+# Every push to main releases the apps it changed (changes Home Assistant
+# reads straight from the repository, like docs, don't need a release).
+# upstream-sync.yaml starts it by hand, since its pushes don't trigger it.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      app:
+        description: App folder to release
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    name: Find apps to release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      apps: ${{ steps.find.outputs.apps }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: find
+        env:
+          INPUT_APP: ${{ inputs.app }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [[ -n "$INPUT_APP" ]]; then
+            apps=$(python3 .github/scripts/apps.py list \
+              | jq -c --arg app "$INPUT_APP" 'map(select(. == $app))')
+            [[ "$apps" != "[]" ]] || { echo "::error::No app called $INPUT_APP"; exit 1; }
+          else
+            apps=$(python3 .github/scripts/apps.py changed "$BEFORE" "$AFTER")
+          fi
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+          echo "Apps to release: $apps"
+
+  release:
+    name: Release ${{ matrix.app }}
+    needs: changes
+    if: needs.changes.outputs.apps != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # each release commits to main
+      matrix:
+        app: ${{ fromJSON(needs.changes.outputs.apps) }}
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/release.yaml
+    with:
+      app: ${{ matrix.app }}
+
+  alert:
+    name: Alert on failure
+    needs: [changes, release]
+    if: failure()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/notify
+        with:
+          title: "home-assistant-apps: release failed"
+          description: >-
+            Home Assistant isn't offered the new version until this is fixed.
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          api-key: ${{ secrets.NOTIFIARR_API_KEY }}
+          channel: ${{ secrets.NOTIFIARR_CHANNEL }}

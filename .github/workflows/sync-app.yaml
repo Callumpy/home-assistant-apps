@@ -1,0 +1,181 @@
+---
+# Merge one app's new upstream commits (see .github/scripts/upstream_sync.py).
+# A clean merge that builds and passes its start-up test lands on main and is
+# released; anything else becomes a pull request for a person, with an alert.
+# Called by upstream-sync.yaml.
+name: Sync app
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  sync:
+    name: Merge upstream into ${{ inputs.app }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+      conflicts: ${{ steps.sync.outputs.conflicts }}
+      log: ${{ steps.sync.outputs.log }}
+      sha: ${{ steps.commit.outputs.sha }}
+    env:
+      APP: ${{ inputs.app }}
+      BRANCH: upstream-sync/${{ inputs.app }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Check for a sync waiting on a person
+        id: open
+        run: |
+          open=$(gh pr list --head "$BRANCH" --state open --json number --jq length)
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+          if (( open > 0 )); then
+            echo "::notice::An earlier sync of $APP is waiting in a pull request; skipping until it's merged or closed."
+          fi
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.open.outputs.open == '0'
+        with:
+          python-version: "3.13"
+      - name: Merge upstream
+        id: sync
+        if: steps.open.outputs.open == '0'
+        run: |
+          pip install pyyaml==6.0.3
+          python .github/scripts/upstream_sync.py "$APP"
+      - name: Commit to the sync branch
+        id: commit
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          LOG: ${{ steps.sync.outputs.log }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          short=$(sed -nE 's/^[[:space:]]*commit:[[:space:]]*([0-9a-f]{7}).*/\1/p' "$APP/maintenance.yaml")
+          git commit -m "chore($APP): merge upstream changes up to $short" -m "${LOG:-(no app changes)}"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test
+    needs: sync
+    if: needs.sync.outputs.changed == 'true' && needs.sync.outputs.conflicts == ''
+    permissions:
+      contents: read
+      packages: write # build.yaml asks for it; it doesn't push here
+    uses: ./.github/workflows/build.yaml
+    with:
+      app: ${{ inputs.app }}
+      ref: ${{ needs.sync.outputs.sha }}
+
+  land:
+    name: Land on main
+    needs: [sync, test]
+    if: needs.test.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    env:
+      APP: ${{ inputs.app }}
+      BRANCH: upstream-sync/${{ inputs.app }}
+      SHA: ${{ needs.sync.outputs.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Push to main
+        id: push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          before=$(git rev-parse HEAD)
+          git fetch origin "$BRANCH"
+          git cherry-pick "$SHA"
+          git push origin HEAD:main
+          git push origin --delete "$BRANCH"
+          echo "apps=$(python3 .github/scripts/apps.py changed "$before" HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Release
+        if: contains(fromJSON(steps.push.outputs.apps), inputs.app)
+        run: gh workflow run deploy.yaml --ref main -f app="$APP"
+
+  review:
+    name: Ask for a person
+    needs: [sync, test]
+    if: >-
+      always() && needs.sync.outputs.changed == 'true' &&
+      (needs.sync.outputs.conflicts != '' || needs.test.result == 'failure')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      APP: ${{ inputs.app }}
+      BRANCH: upstream-sync/${{ inputs.app }}
+      CONFLICTS: ${{ needs.sync.outputs.conflicts }}
+      LOG: ${{ needs.sync.outputs.log }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open a pull request
+        id: pr
+        run: |
+          if [[ -n "$CONFLICTS" ]]; then
+            why="These files clash with this repository's changes and have conflict markers to resolve:"$'\n\n'"$(sed 's/^/- `/; s/$/`/' <<<"$CONFLICTS")"
+          else
+            why="The merge was clean, but the app failed to build or start: see the sync run's Test job."
+          fi
+          fence='```'
+          body="The daily upstream sync of \`$APP\` needs a person.
+
+          $why
+
+          Upstream commits:
+
+          $fence
+          $LOG
+          $fence
+
+          Fix it on this branch and merge (CI runs on your pushes), or close it to skip these changes. The sync of \`$APP\` pauses while this is open."
+          url=$(gh pr create --head "$BRANCH" --base main \
+            --title "chore($APP): merge upstream changes (needs a person)" \
+            --body "$(sed 's/^          //' <<<"$body")")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/notify
+        with:
+          title: "home-assistant-apps: upstream sync of ${{ inputs.app }} needs a person"
+          description: ${{ steps.pr.outputs.url }}
+          api-key: ${{ secrets.NOTIFIARR_API_KEY }}
+          channel: ${{ secrets.NOTIFIARR_CHANNEL }}
+
+  alert:
+    name: Alert on failure
+    needs: [sync, land]
+    if: failure()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/notify
+        with:
+          title: "home-assistant-apps: upstream sync of ${{ inputs.app }} failed"
+          description: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          api-key: ${{ secrets.NOTIFIARR_API_KEY }}
+          channel: ${{ secrets.NOTIFIARR_CHANNEL }}

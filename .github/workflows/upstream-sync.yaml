@@ -1,0 +1,53 @@
+---
+# Daily: merge new upstream commits into every app that has an upstream
+# (an `upstream:` section in its maintenance.yaml). See sync-app.yaml.
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  apps:
+    name: Find apps with an upstream
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      apps: ${{ steps.find.outputs.apps }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: find
+        run: |
+          apps=$(grep -l '^upstream:' -- */maintenance.yaml 2>/dev/null \
+            | cut -d/ -f1 | jq -R . | jq -sc .)
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+          echo "Apps with an upstream: $apps"
+
+  sync:
+    name: ${{ matrix.app }}
+    needs: apps
+    if: needs.apps.outputs.apps != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # each may push to main
+      matrix:
+        app: ${{ fromJSON(needs.apps.outputs.apps) }}
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: write
+      actions: write
+    uses: ./.github/workflows/sync-app.yaml
+    with:
+      app: ${{ matrix.app }}
+    secrets: inherit

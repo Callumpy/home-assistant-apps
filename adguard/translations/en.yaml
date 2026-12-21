@@ -40,6 +40,13 @@ configuration:
       Host name that replaces the answer for requests blocked by parental
       control. Defaults to family-block.dns.adguard.com, which points to an
       external AdGuard block page.
+  listen_on_global_ipv6:
+    name: Listen on global IPv6 addresses
+    description: >-
+      Also listen on the host's global (internet) IPv6 addresses. Off by
+      default: they come from your ISP's prefix and can change while the app
+      runs, and AdGuard Home only picks up addresses when it starts. Local
+      (fd00::/8) and link-local addresses are always used.
 network:
   53/udp: DNS server port
   80/tcp: Web interface (not required for Ingress)

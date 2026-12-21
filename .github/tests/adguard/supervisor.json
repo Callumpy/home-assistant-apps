@@ -1,0 +1,29 @@
+{
+  "GET /addons/self/info": {
+    "slug": "adguard",
+    "ip_address": "172.31.251.10",
+    "ingress_port": 8099,
+    "network": { "53/udp": 53, "80/tcp": null }
+  },
+  "GET /addons/self/options/config": {
+    "log_level": "info",
+    "ssl": false,
+    "certfile": "fullchain.pem",
+    "keyfile": "privkey.pem"
+  },
+  "GET /network/info": {
+    "interfaces": [
+      {
+        "interface": "eth0",
+        "ipv4": { "address": ["172.31.250.10/24"] },
+        "ipv6": { "address": ["fd00:5afe::10/64", "2001:db8::10/64"] }
+      }
+    ]
+  },
+  "GET /network/interface/eth0/info": {
+    "interface": "eth0",
+    "ipv4": { "address": ["172.31.250.10/24"] },
+    "ipv6": { "address": ["fd00:5afe::10/64", "2001:db8::10/64"] }
+  },
+  "POST /discovery": { "uuid": "00000000000000000000000000000000" }
+}

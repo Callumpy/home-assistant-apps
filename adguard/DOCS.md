@@ -1,4 +1,4 @@
-# Home Assistant Community App: AdGuard Home
+# AdGuard Home
 
 [AdGuard Home][adguard] is a network-wide ad-and-tracker blocking DNS server
 with parental control (adult content blocking) capabilities. Its purpose is to
@@ -7,6 +7,57 @@ require using a client-side program.
 
 AdGuard Home provides a beautiful, easy and feature-rich web interface to
 easily manage the filtering process and its settings.
+
+## How this app differs from the community app
+
+This app is based on the [Home Assistant Community App][upstream] by Franck
+Nijhof and its contributors, and follows it closely. The differences:
+
+- **It tracks AdGuard Home releases automatically.** Each new release is
+  built, started and tested by CI, then published without waiting for a
+  person. Patch and minor releases go out on their own; major ones are checked
+  by hand first, since that's where start-up changes happen.
+- **Changes to the community app are merged in daily**, so its fixes arrive
+  here too.
+- **It doesn't listen on global IPv6 addresses by default.** They come from
+  your ISP's prefix, which can change while the app runs, and AdGuard Home
+  only picks up addresses when it starts. Local (`fd00::/8`), link-local and
+  IPv4 addresses are used as before. See
+  [`listen_on_global_ipv6`](#option-listen_on_global_ipv6).
+
+**Versions** are the AdGuard Home version plus a fourth number counting this
+app's releases of it: `1.0.2.3` is the third release with AdGuard Home v1.0.2.
+
+### Moving from the community app
+
+Apps from different repositories install side by side, so this is a move, not
+an update. Your settings live in `AdGuardHome.yaml` in the app's data. With
+the Advanced SSH & Web Terminal app (protection mode off, so it has `docker`;
+on older Home Assistant versions the containers are named `addon_…` rather
+than `app_…`):
+
+1. Install this app, but don't start it yet.
+1. Copy the settings out of the old app while it runs:
+   `docker cp app_a0d7b954_adguard:/data/adguard/AdGuardHome.yaml /tmp/`
+   (add `/data/adguard/data` too if you want to keep statistics and the query
+   log).
+1. Stop the old app. DNS is down from here until step 5, so pick a quiet
+   moment.
+1. Start this app once, so it creates its data folder, then stop it and copy
+   the settings in:
+   `docker cp /tmp/AdGuardHome.yaml app_76924f5e_adguard:/data/adguard/`
+1. Start this app, check its log, and check that DNS answers.
+1. Keep the old app installed (stopped) until you're happy: starting it again
+   is the way back. Then uninstall it.
+
+## Don't expose AdGuard Home to the internet
+
+There's no reason to: your devices only need it on your local network. An
+open DNS server on the internet is found and abused for amplification attacks
+within hours, and the web interface is a login page to your whole network's
+DNS. Don't forward port 53 or the web interface's port on your router. To get
+your filtering away from home, connect to your home network over a VPN (such
+as WireGuard) instead.
 
 ## Installation
 
@@ -120,6 +171,18 @@ example when using a custom block page.
 **Note**: _This setting is only applied when the option is set. Removing the
 option again keeps the last configured value._
 
+### Option: `listen_on_global_ipv6`
+
+Set to `true` to also listen on the host's global (internet) IPv6 addresses.
+Off by default.
+
+Global addresses come from your ISP's prefix. When the prefix changes (many
+ISPs change it now and then, and moving ISP always does), AdGuard Home keeps
+listening on the old address until the app restarts, so devices using the new
+one get no answers. Local addresses (`fd00::/8`, set on the host or handed
+out by your router), link-local addresses and IPv4 don't change like that,
+and are always used. Point your router's DNS advertisements at one of those.
+
 ## Encryption Settings (Advanced Usage)
 
 AdGuard Home allows the configuration of running DNS-over-HTTPS and
@@ -162,40 +225,50 @@ Two combinations work:
 it while AdGuard Home itself has no users configured, which leaves the app
 completely unauthenticated. Only expose this port on your local network._
 
+### If Home Assistant has no password logins (single sign-on)
+
+The Home Assistant check on the direct port asks for a Home Assistant username
+and password. If you log in to Home Assistant only through single sign-on
+(an OpenID Connect integration with password logins turned off), there's no
+password for it to check, so nothing can get through.
+
+What works instead:
+
+1. Create users inside AdGuard Home (`users:` in `AdGuardHome.yaml`, with a
+   bcrypt password hash; stop the app before editing it). A person's login,
+   and a separate one for each API client, such as
+   [adguardhome-sync](https://github.com/bakito/adguardhome-sync) keeping a
+   second AdGuard Home in step with this one. Separate users mean one client's
+   password can be changed without touching the others.
+1. Set `leave_front_door_open` to `true`. The app stops asking for Home
+   Assistant credentials on the direct port, and AdGuard Home's own login
+   applies.
+1. Turn off **Show in sidebar** on the app's Info tab. Once AdGuard Home has
+   users, the sidebar panel (Ingress) no longer works: AdGuard Home redirects
+   to its login page at `/login.html`, which inside the panel is Home
+   Assistant's own address, so you land on the Home Assistant dashboard. Use
+   the direct port instead.
+
+Never turn on `leave_front_door_open` without users configured in AdGuard
+Home: the direct port would then need no login at all.
+
 ## Changelog & Releases
 
-This repository keeps a change log using [GitHub's releases][releases]
-functionality.
-
-Releases are based on [Semantic Versioning][semver], and use the format
-of `MAJOR.MINOR.PATCH`. In a nutshell, the version will be incremented
-based on the following:
-
-- `MAJOR`: Incompatible or major changes.
-- `MINOR`: Backwards-compatible new features and enhancements.
-- `PATCH`: Backwards-compatible bugfixes and package updates.
+What changed in each release is in the [changelog][changelog], which Home
+Assistant also shows when it offers an update. See
+[above](#how-this-app-differs-from-the-community-app) for how versions are
+numbered.
 
 ## Support
 
-Got questions?
-
-You have several options to get them answered:
-
-- The [Home Assistant Community Apps Discord chat server][discord] for app
-  support and feature requests.
-- The [Home Assistant Discord chat server][discord-ha] for general Home
-  Assistant discussions and questions.
-- The Home Assistant [Community Forum][forum].
-- Join the [Reddit subreddit][reddit] in [/r/homeassistant][reddit]
-
-You could also [open an issue here][issue] GitHub.
+[Open an issue][issue] on GitHub. Please don't ask the community app's
+maintainers about this app: problems may be ours, not theirs.
 
 ## Authors & contributors
 
-The original setup of this repository is by [Franck Nijhof][frenck].
-
-For a full list of all authors and contributors,
-check [the contributor's page][contributors].
+This app is based on the [Home Assistant Community App][upstream], set up by
+[Franck Nijhof][frenck]; see [its contributors][contributors]. The changes in
+this repository are by Callumpy.
 
 ## License
 
@@ -222,14 +295,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 [addon-badge]: https://my.home-assistant.io/badges/supervisor_addon.svg
-[addon]: https://my.home-assistant.io/redirect/supervisor_addon/?addon=a0d7b954_adguard&repository_url=https%3A%2F%2Fgithub.com%2Fhassio-addons%2Frepository
+[addon]: https://my.home-assistant.io/redirect/supervisor_addon/?addon=76924f5e_adguard&repository_url=https%3A%2F%2Fgithub.com%2FCallumpy%2Fhome-assistant-apps
 [adguard]: https://adguard.com/adguard-home/overview.html
+[changelog]: https://github.com/Callumpy/home-assistant-apps/blob/main/adguard/CHANGELOG.md
 [contributors]: https://github.com/hassio-addons/app-adguard-home/graphs/contributors
-[discord-ha]: https://discord.gg/c5DvZ4e
-[discord]: https://discord.me/hassioaddons
-[forum]: https://community.home-assistant.io/t/home-assistant-community-add-on-adguard-home/90684?u=frenck
 [frenck]: https://github.com/frenck
-[issue]: https://github.com/hassio-addons/app-adguard-home/issues
-[reddit]: https://reddit.com/r/homeassistant
-[releases]: https://github.com/hassio-addons/app-adguard-home/releases
-[semver]: https://semver.org/spec/v2.0.0.html
+[issue]: https://github.com/Callumpy/home-assistant-apps/issues
+[upstream]: https://github.com/hassio-addons/app-adguard-home

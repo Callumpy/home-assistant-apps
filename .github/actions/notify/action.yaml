@@ -1,0 +1,45 @@
+---
+name: Notify
+description: >-
+  Post an alert to Discord through Notifiarr's passthrough integration. Does
+  nothing when the token isn't set (forks, or before it's configured).
+inputs:
+  title:
+    description: Alert title
+    required: true
+  description:
+    description: Alert text
+    required: true
+  colour:
+    description: Embed colour, hex without the #
+    default: E74C3C
+  api-key:
+    description: Notifiarr passthrough token (secrets.NOTIFIARR_API_KEY)
+    default: ""
+  channel:
+    description: Discord channel ID (secrets.NOTIFIARR_CHANNEL)
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Post to Notifiarr
+      shell: bash
+      env:
+        TITLE: ${{ inputs.title }}
+        DESCRIPTION: ${{ inputs.description }}
+        COLOUR: ${{ inputs.colour }}
+        API_KEY: ${{ inputs.api-key }}
+        CHANNEL: ${{ inputs.channel }}
+      run: |
+        if [[ -z "$API_KEY" || -z "$CHANNEL" ]]; then
+          echo "::notice::Notifiarr isn't configured; not sending: $TITLE"
+          exit 0
+        fi
+        payload=$(jq -n --arg t "$TITLE" --arg d "$DESCRIPTION" --arg c "$COLOUR" \
+          --arg r "$GITHUB_REPOSITORY" --argjson ch "$CHANNEL" '{
+            notification: {update: false, name: "homelab-alerts", event: ""},
+            discord: {color: $c, text: {title: $t, description: $d, footer: $r},
+                      ids: {channel: $ch}}}')
+        curl -fsS -m 20 -X POST -H "Content-Type: application/json" \
+          --data "$payload" \
+          "https://notifiarr.com/api/v1/notification/passthrough/$API_KEY" >/dev/null

@@ -1,0 +1,28 @@
+# How this repository keeps the app up to date. Home Assistant doesn't read
+# this file; the scripts in .github/scripts/ do.
+
+# The Dockerfile ARG holding the version of the software this app packages.
+# Releases are numbered <that version>.<n>, for example 1.0.2.3.
+version_arg: ADGUARD_HOME_VERSION
+# Linked from each release's changelog entry.
+release_notes: https://github.com/AdguardTeam/AdGuardHome/releases/tag/v{version}
+
+# The app this one is based on. .github/workflows/upstream-sync.yaml applies
+# its new commits here every day.
+upstream:
+  repository: https://github.com/hassio-addons/app-adguard-home
+  path: adguard
+  # The last upstream commit merged in. Updated by the sync; don't edit by hand
+  # unless you merged upstream's changes yourself.
+  commit: 067c420b6c9c4e08e4ef860def66800355b81c55
+  # Files upstream has that this app deliberately doesn't.
+  ignore:
+    - .README.j2
+  # Lines whose values Renovate keeps current here (versions and pins).
+  # Upstream's changes to them are ignored, so the two Renovates don't clash.
+  # Each regex's "key" group says which line is which.
+  ours:
+    - '^(?P<key>ARG BUILD_FROM)='
+    - '^(?P<key>ARG ADGUARD_HOME_VERSION)='
+    - '^\s+(?P<key>[a-z0-9][a-z0-9_-]+)=[a-z0-9._-]+ \\$'
+    - '^\s+(?P<key>aarch64|amd64):\s'
