@@ -92,6 +92,20 @@ jobs:
         uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: ./${{ matrix.app }}
+      - name: Absolute links in the docs Home Assistant shows
+        # Home Assistant shows README.md and DOCS.md inside its own UI, where
+        # relative links point back at Home Assistant and headings have no
+        # anchors.
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          files=()
+          for f in "$APP/README.md" "$APP/DOCS.md"; do [[ -f "$f" ]] && files+=("$f"); done
+          (( ${#files[@]} )) || exit 0
+          if grep -nP '\]\((?!https?://|mailto:)|^\[[^\]]+\]:\s+(?!https?://|mailto:)' "${files[@]}"; then
+            echo "::error::Use absolute https:// links in $APP's README.md and DOCS.md"
+            exit 1
+          fi
       - name: Dockerfile
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
