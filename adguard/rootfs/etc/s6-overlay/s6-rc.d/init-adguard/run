@@ -1,0 +1,215 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# shellcheck disable=SC2207
+# ==============================================================================
+# Home Assistant Community App: AdGuard Home
+# Handles configuration
+# ==============================================================================
+readonly CONFIG="/data/adguard/AdGuardHome.yaml"
+readonly CONFIG_BACKUP="${CONFIG}.bak"
+readonly NETWORK_WAIT_SECONDS=300
+readonly NETWORK_POLL_SECONDS=5
+declare network_ready="false"
+declare schema_version
+declare -a interfaces
+declare -a hosts
+declare part
+declare fd
+declare a2
+
+# Returns successfully when the given file looks like a usable configuration.
+function config_is_valid() {
+    local file="${1}"
+
+    bashio::fs.file_exists "${file}" || return "${__BASHIO_EXIT_NOK}"
+    [[ -s "${file}" ]] || return "${__BASHIO_EXIT_NOK}"
+    yq e --exit-status '.dns | type == "!!map"' "${file}" > /dev/null 2>&1
+}
+
+if ! bashio::fs.file_exists "${CONFIG}"; then
+    mkdir -p /data/adguard
+    cp /etc/adguard/AdGuardHome.yaml "${CONFIG}"
+fi
+
+# The configuration can end up empty or truncated, for example after a power
+# outage. AdGuard Home would then silently start with all defaults, dropping
+# the upstream DNS servers, filters and users configured before. Fall back to
+# the copy taken during the previous start instead.
+if ! config_is_valid "${CONFIG}"; then
+    if ! config_is_valid "${CONFIG_BACKUP}"; then
+        bashio::log.fatal
+        bashio::log.fatal "The AdGuard Home configuration file is damaged and"
+        bashio::log.fatal "no backup is available to restore it from:"
+        bashio::log.fatal
+        bashio::log.fatal "  ${CONFIG}"
+        bashio::log.fatal
+        bashio::log.fatal "Repair or remove the file, then restart this app."
+        bashio::log.fatal "Removing it starts AdGuard Home with a fresh"
+        bashio::log.fatal "configuration."
+        bashio::log.fatal
+        bashio::exit.nok
+    fi
+
+    bashio::log.warning
+    bashio::log.warning "The AdGuard Home configuration file is damaged."
+    bashio::log.warning "Restoring the copy taken during the previous start"
+    bashio::log.warning "of this app. Changes made since then may be lost."
+    bashio::log.warning
+    cp "${CONFIG_BACKUP}" "${CONFIG}" \
+        || bashio::exit.nok 'Failed restoring the AdGuardHome configuration'
+fi
+
+port=$(bashio::app.port "53/udp") \
+  yq e --inplace '.dns.port = env(port)' "${CONFIG}" \
+    || bashio::exit.nok 'Failed updating AdGuardHome DNS port'
+
+# Hosts served for blocked safe browsing and parental control requests.
+# AdGuard Home has no UI for these, so they are exposed as app options.
+# Only applied when set, an unset option leaves the current value untouched.
+if bashio::config.has_value 'safebrowsing_block_host'; then
+    host=$(bashio::config 'safebrowsing_block_host') \
+      yq e --inplace '.dns.safebrowsing_block_host = env(host)' "${CONFIG}" \
+        || bashio::exit.nok 'Failed updating AdGuardHome safe browsing block host'
+fi
+
+if bashio::config.has_value 'parental_block_host'; then
+    host=$(bashio::config 'parental_block_host') \
+      yq e --inplace '.dns.parental_block_host = env(host)' "${CONFIG}" \
+        || bashio::exit.nok 'Failed updating AdGuardHome parental block host'
+fi
+
+
+# Bump schema version in case this is an upgrade path
+schema_version=$(yq e '.schema_version // ""' "${CONFIG}")
+if bashio::var.has_value "${schema_version}"; then
+    if (( schema_version == 7 )); then
+        # Clean up old interface bind formats
+        yq --inplace e 'del(.dns.bind_host)' "${CONFIG}"
+        yq --inplace e '.schema_version = 8' "${CONFIG}"
+    fi
+
+    # Warn if this is an upgrade from below schema version 7, skip further process
+    if (( schema_version < 7 )); then
+        # Ensure dummy value exists so AdGuard doesn't kill itself during migration
+        yq --inplace e '.dns.bind_host = "127.0.0.1"' "${CONFIG}"
+        bashio::log.warning
+        bashio::log.warning "AdGuard Home needs to update its configuration schema"
+        bashio::log.warning "you might need to restart the app once more to complete"
+        bashio::log.warning "the upgrade process."
+        bashio::log.warning
+        bashio::exit.ok
+    fi
+else
+    # No idea what the schema is, might be an old config?
+    # Ensure dummy value exists so AdGuard doesn't kill itself during migration
+    yq --inplace e '.dns.bind_host = "127.0.0.1"' "${CONFIG}"
+fi
+
+# Returns successfully as soon as any interface reports a usable IPv4 address.
+function has_usable_address() {
+    local interface
+    local host
+
+    for interface in $(bashio::network.interfaces); do
+        for host in $(bashio::network.ipv4_address "${interface}"); do
+            # 169.254.0.0/16 according to RFC 3927 -> Local link. Not usable.
+            if [[ "${host}" == 169.254.* ]]; then
+                continue
+            fi
+            return "${__BASHIO_EXIT_OK}"
+        done
+    done
+
+    return "${__BASHIO_EXIT_NOK}"
+}
+
+# Wait for the host network to become available.
+#
+# The bind hosts below are collected once, right now. On a (re)boot this app
+# can start before an interface has been handed its address, for example while
+# it is still waiting on a DHCP lease. An address that only shows up later is
+# never picked up, leaving AdGuard Home listening on localhost alone until the
+# app is restarted by hand.
+for (( waited = 0; waited < NETWORK_WAIT_SECONDS; waited += NETWORK_POLL_SECONDS )); do
+    if has_usable_address; then
+        network_ready="true"
+        break
+    fi
+
+    if (( waited == 0 )); then
+        bashio::log.info "Waiting for the host network to become available..."
+    fi
+
+    sleep "${NETWORK_POLL_SECONDS}"
+
+    # Network information is cached, so drop it before the next round.
+    # Without this, every retry re-reads the same empty answer instead of
+    # asking the Supervisor again.
+    bashio::cache.flush_all
+done
+
+if ! bashio::var.true "${network_ready}"; then
+    bashio::log.warning
+    bashio::log.warning "No usable IPv4 address found after ${NETWORK_WAIT_SECONDS} seconds."
+    bashio::log.warning "AdGuard Home will only listen on the addresses known"
+    bashio::log.warning "right now. If clients cannot reach it, restart this app"
+    bashio::log.warning "once the network is up."
+    bashio::log.warning
+fi
+
+# Collect IP addresses from interfaces
+interfaces+=($(bashio::network.interfaces))
+for interface in "${interfaces[@]}"; do
+
+    # IPv4 addresses on the interface
+    for host in $(bashio::network.ipv4_address "${interface}"); do
+        # Remove the netmask (for example /24) from the address
+        hosts+=("${host%/*}")
+    done
+
+    # IPv6 addresses on the interface
+    for host in $(bashio::network.ipv6_address "${interface}"); do
+        part="${host%%:*}"
+        # The decimal values for 0xfd & 0xa2
+        fd=$(( (0x$part) / 256 ))
+        a2=$(( (0x$part) % 256 ))
+        # fe80::/10 according to RFC 4193 -> Local link. Add interface to bind to
+        if (( (fd == 254) && ( (a2 & 192) == 128) )); then
+            hosts+=("${host%/*}%${interface}")
+        else
+            # Remove the netmask (for example /64) from the address
+            hosts+=("${host%/*}")
+        fi
+    done
+
+done
+# Bind to app IP address
+hosts+=($(bashio::app.ip_address))
+# Bind to localhost ip addresses as well.
+hosts+=("127.0.0.1")
+hosts+=("::1")
+
+# Add interface to bind to, to AdGuard Home
+yq --inplace e '.dns.bind_hosts = []' "${CONFIG}"
+for host in "${hosts[@]}"; do
+    # Empty host value? Skip it
+    if ! bashio::var.has_value "${host}"; then
+        continue
+    fi
+
+    if [[ "${host}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+
+      # 169.254.0.0/16 according to RFC 3927 -> Local link. Skip it
+      if [[ "${host}" == 169.254.* ]]; then
+        continue
+      fi
+    fi
+
+    host="${host}" yq --inplace e \
+      '.dns.bind_hosts += [env(host)]' "${CONFIG}" \
+        || bashio::exit.nok 'Failed updating AdGuardHome host'
+done
+
+# Keep a copy of this known good configuration, for the check above.
+cp "${CONFIG}" "${CONFIG_BACKUP}" \
+    || bashio::log.warning "Failed creating a backup of the AdGuardHome configuration"
