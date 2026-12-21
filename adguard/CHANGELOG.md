@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.2.1
 
 First release in this repository, based on the
 [community app](https://github.com/hassio-addons/app-adguard-home) at
