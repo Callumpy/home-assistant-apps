@@ -22,8 +22,8 @@ Nijhof and its contributors, and follows it closely. The differences:
 - **It doesn't listen on global IPv6 addresses by default.** They come from
   your ISP's prefix, which can change while the app runs, and AdGuard Home
   only picks up addresses when it starts. Local (`fd00::/8`), link-local and
-  IPv4 addresses are used as before. See
-  [`listen_on_global_ipv6`](#option-listen_on_global_ipv6).
+  IPv4 addresses are used as before. See the `listen_on_global_ipv6` option
+  below.
 
 **Versions** are the AdGuard Home version plus a fourth number counting this
 app's releases of it: `1.0.2.3` is the third release with AdGuard Home v1.0.2.
@@ -255,9 +255,13 @@ Home: the direct port would then need no login at all.
 ## Changelog & Releases
 
 What changed in each release is in the [changelog][changelog], which Home
-Assistant also shows when it offers an update. See
-[above](#how-this-app-differs-from-the-community-app) for how versions are
-numbered.
+Assistant also shows when it offers an update. How versions are numbered is
+under "How this app differs from the community app" at the top.
+
+<!-- Links in this file and README.md must be absolute: Home Assistant
+     resolves relative ones against its own page, and its headings have no
+     anchors. -->
+
 
 ## Support
 

@@ -30,6 +30,14 @@ Or add it by hand: **Settings → Apps → App store → ⋮ → Repositories**,
 
 Images are built for `amd64` and `aarch64` and published on GHCR.
 
+**By hand: a base image major.** A new major of `ghcr.io/hassio-addons/base`
+usually moves to a newer Alpine, where the pinned package versions don't
+exist, so its Renovate PR fails CI. Fix it on that PR: point the Alpine
+URLs and `alpine_3_xx` names in `.github/renovate.json` at the new Alpine
+version and update the pins in the Dockerfile (upstream's own PR for the
+same bump shows working versions). The upstream sync ignores pin lines, so
+it won't bring that fix in.
+
 ## Security
 
 - **Don't expose these apps to the internet** unless an app's docs say it's
