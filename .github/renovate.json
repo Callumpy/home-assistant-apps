@@ -74,9 +74,8 @@
       "automerge": true
     },
     {
-      "description": "AdGuard Home: wait two days, in case a release is pulled",
+      "description": "AdGuard Home: stable releases only, no betas",
       "matchDepNames": ["AdguardTeam/AdGuardHome"],
-      "minimumReleaseAge": "2 days",
       "ignoreUnstable": true
     },
     {
