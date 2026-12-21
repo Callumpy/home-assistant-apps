@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3.1
+
+- Packages [v1.0.3](https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.3)
+- ⬆️ Update AdguardTeam/AdGuardHome to v1.0.3 (#7)
+- docs: absolute links in what Home Assistant shows (#6)
+
 ## 1.0.2.2
 
 - Packages [v1.0.2](https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.2)

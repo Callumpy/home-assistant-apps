@@ -1,6 +1,6 @@
 ---
 name: AdGuard Home
-version: 1.0.2.2
+version: 1.0.3.1
 slug: adguard
 description: Network-wide ads & trackers blocking DNS server
 url: https://github.com/Callumpy/home-assistant-apps/tree/main/adguard
