@@ -12,6 +12,7 @@ Or add it by hand: **Settings → Apps → App store → ⋮ → Repositories**,
 | App | What it is |
 |---|---|
 | [AdGuard Home](adguard/) | Network-wide ad and tracker blocking DNS. Based on the community app, tracking AdGuard Home releases automatically. [Docs](adguard/DOCS.md) |
+| [Disk Health](disk-health/) | SMART health of SATA disks, for Prometheus and Grafana. [Docs](disk-health/DOCS.md) |
 
 ## How they stay up to date
 
@@ -21,6 +22,8 @@ Or add it by hand: **Settings → Apps → App store → ⋮ → Repositories**,
   interface up, survives a restart), then publishes it. Patch and minor
   releases go out on their own; major ones wait for a person, since that's
   where start-up changes happen.
+- **Disk Health's updates all wait for a person**, since it has low-level access
+  to disks.
 - **Apps based on another app** (see each app's `maintenance.yaml`) merge in
   their upstream's changes daily. Clean merges that pass the same tests go out
   on their own; clashes open a pull request.

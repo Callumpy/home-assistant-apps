@@ -89,6 +89,12 @@
       "automerge": true
     },
     {
+      "description": "Disk Health can send disks any command, so a person checks every update",
+      "matchFileNames": ["disk-health/**"],
+      "groupName": "Disk Health",
+      "automerge": false
+    },
+    {
       "description": "Majors wait for a person",
       "matchUpdateTypes": ["major"],
       "automerge": false,
