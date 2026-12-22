@@ -1,6 +1,6 @@
 ---
 name: Disk Health
-version: 1.0.0
+version: 1.0.1
 slug: disk_health
 description: SMART health of your SATA disks, for Prometheus
 url: https://github.com/Callumpy/home-assistant-apps/tree/main/disk-health
