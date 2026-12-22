@@ -18,17 +18,15 @@ SMARTCTL_TIMEOUT_S = 60
 REQUEST_TIMEOUT_S = 10
 SCSI_GENERIC = Path("/sys/class/scsi_generic")
 SCSI_TYPE_DISK = "0"
-# -n standby: don't wake a sleeping disk. -i -H -A: identity, health, attributes.
-SMARTCTL = ("smartctl", "--json", "-n", "standby", "-i", "-H", "-A")
+# -n standby: don't wake a sleeping disk. The rest: identity, health, attributes, statistics.
+SMARTCTL = ("smartctl", "--json", "-n", "standby", "-i", "-H", "-A", "-l", "devstat")
 
 BAD_SECTOR_KINDS = {5: "reallocated", 187: "uncorrectable", 197: "pending", 198: "offline_uncorrectable"}
+UNCORRECTABLE_ID = 187
 CRC_ERRORS_ID = 199
-# Samsung's wear indicator: its normalised value counts down from 100.
-SAMSUNG_WEAR_ID = 177
-# The name smartctl gives a raw "percent of life left".
-LIFE_LEFT_NAME = "Remaining_Lifetime_Perc"
-# Disks smartctl has no names for, and which attribute holds that percentage.
-LIFE_LEFT_IDS = {"NGFF 2242 512GB SSD": 169}
+# Standard statistics, the same on every make of disk that keeps them.
+LIFE_USED = "Percentage Used Endurance Indicator"
+UNCORRECTABLE = "Number of Reported Uncorrectable Errors"
 
 
 def escape(value):
@@ -40,16 +38,16 @@ def sample(name, labels, value):
     return f"{name}{{{text}}} {value}"
 
 
-def wear_remaining(model, attributes):
-    """Percent of an SSD's life left, or None if the disk doesn't say in a way we know."""
-    for attribute in attributes:
-        number, raw = attribute["id"], attribute["raw"]["value"]
-        is_life_left = attribute["name"] == LIFE_LEFT_NAME or LIFE_LEFT_IDS.get(model) == number
-        if is_life_left and 0 <= raw <= 100:
-            return raw
-        if number == SAMSUNG_WEAR_ID and model.lower().startswith("samsung"):
-            return attribute["value"]
-    return None
+def device_statistics(report):
+    pages = report.get("ata_device_statistics", {}).get("pages", [])
+    return {s["name"]: s["value"] for page in pages for s in page.get("table", []) if "value" in s}
+
+
+def wear_remaining(statistics):
+    """Percent of an SSD's life left, or None if the disk doesn't say."""
+    if LIFE_USED not in statistics:
+        return None
+    return max(0, 100 - statistics[LIFE_USED])  # it can go past 100% used
 
 
 def disk_samples(disk, report):
@@ -65,10 +63,11 @@ def disk_samples(disk, report):
     model = report.get("model_name", "unknown")
     labels = {"disk": disk, "model": model, "type": "ssd" if report.get("rotation_rate") == 0 else "hdd"}
     attributes = report.get("ata_smart_attributes", {}).get("table", [])
+    statistics = device_statistics(report)
     optional = {
         "smart_temperature_celsius": report.get("temperature", {}).get("current"),
         "smart_power_on_hours": report.get("power_on_time", {}).get("hours"),
-        "smart_wear_remaining_percent": wear_remaining(model, attributes),
+        "smart_wear_remaining_percent": wear_remaining(statistics),
     }
     samples = [
         sample("smart_read_ok", {"disk": disk}, 1),
@@ -81,6 +80,8 @@ def disk_samples(disk, report):
             samples.append(sample("smart_bad_sectors", {**labels, "kind": BAD_SECTOR_KINDS[number]}, raw))
         elif number == CRC_ERRORS_ID:
             samples.append(sample("smart_crc_errors", labels, raw))
+    if UNCORRECTABLE in statistics and all(a["id"] != UNCORRECTABLE_ID for a in attributes):
+        samples.append(sample("smart_bad_sectors", {**labels, "kind": "uncorrectable"}, statistics[UNCORRECTABLE]))
     return samples
 
 
