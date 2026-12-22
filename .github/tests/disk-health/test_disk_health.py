@@ -13,10 +13,11 @@ app = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app)
 
 
-def report(passed=True, model="Test Disk", attributes=()):
+def report(passed=True, model="Test Disk", attributes=(), statistics=None):
     table = [{"id": i, "name": n, "value": v, "raw": {"value": r}} for i, n, v, r in attributes]
     return {"model_name": model, "rotation_rate": 0, "smart_status": {"passed": passed},
-            "temperature": {"current": 27}, "ata_smart_attributes": {"table": table}}
+            "temperature": {"current": 27}, "ata_smart_attributes": {"table": table},
+            "ata_device_statistics": {"pages": [{"table": [{"name": n, "value": v} for n, v in (statistics or {}).items()]}]}}
 
 
 class DiskSamples(unittest.TestCase):
@@ -34,6 +35,16 @@ class DiskSamples(unittest.TestCase):
         lines = app.disk_samples("sda", report(attributes=[(5, "Reallocated_Sector_Ct", 100, 8)]))
         self.assertIn(f'smart_bad_sectors{{{self.labels},kind="reallocated"}} 8', lines)
 
+    def test_standard_statistics_are_used(self):
+        lines = app.disk_samples("sda", report(statistics={app.LIFE_USED: 19, app.UNCORRECTABLE: 2}))
+        self.assertIn(f"smart_wear_remaining_percent{{{self.labels}}} 81", lines)
+        self.assertIn(f'smart_bad_sectors{{{self.labels},kind="uncorrectable"}} 2', lines)
+
+    def test_uncorrectable_errors_are_not_listed_twice(self):
+        lines = app.disk_samples("sda", report(attributes=[(187, "Reported_Uncorrect", 100, 2)],
+                                               statistics={app.UNCORRECTABLE: 2}))
+        self.assertEqual(sum("uncorrectable" in line for line in lines), 1)
+
     def test_unreadable_disk_is_reported(self):
         self.assertEqual(app.disk_samples("sda", {}), ['smart_read_ok{disk="sda"} 0'])
 
@@ -45,22 +56,14 @@ class DiskSamples(unittest.TestCase):
 
 
 class WearRemaining(unittest.TestCase):
-    leveling = {"id": 177, "name": "Wear_Leveling_Count", "value": 60, "raw": {"value": 1453}}
-    unnamed = {"id": 169, "name": "Unknown_Attribute", "value": 100, "raw": {"value": 68}}
-    named = {**unnamed, "name": "Remaining_Lifetime_Perc"}
+    def test_standard_statistic_is_turned_into_life_left(self):
+        self.assertEqual(app.wear_remaining({app.LIFE_USED: 32}), 68)
 
-    def test_samsung_uses_the_normalised_value(self):
-        self.assertEqual(app.wear_remaining("SAMSUNG SSD 830 Series", [self.leveling]), 60)
+    def test_never_goes_below_zero(self):
+        self.assertEqual(app.wear_remaining({app.LIFE_USED: 130}), 0)
 
-    def test_other_makers_wear_leveling_count_is_not_trusted(self):
-        self.assertIsNone(app.wear_remaining("Other SSD", [self.leveling]))
-
-    def test_named_life_left_uses_the_raw_value(self):
-        self.assertEqual(app.wear_remaining("Other SSD", [self.named]), 68)
-
-    def test_unnamed_attribute_only_counts_for_a_known_model(self):
-        self.assertEqual(app.wear_remaining("NGFF 2242 512GB SSD", [self.unnamed, self.leveling]), 68)
-        self.assertIsNone(app.wear_remaining("Other SSD", [self.unnamed]))
+    def test_disk_without_the_statistic_has_no_wear(self):
+        self.assertIsNone(app.wear_remaining({}))
 
 
 class FindDisks(unittest.TestCase):

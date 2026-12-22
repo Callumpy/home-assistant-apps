@@ -28,7 +28,7 @@ isn't woken.
 | `smart_crc_errors` | Transfer errors, usually a bad cable |
 | `smart_temperature_celsius` | Temperature |
 | `smart_power_on_hours` | Hours powered on |
-| `smart_wear_remaining_percent` | SSD life left. Only on Samsung SSDs and others that report it in a way the app knows |
+| `smart_wear_remaining_percent` | SSD life left, from the standard "Percentage Used Endurance Indicator". Some older SSDs don't have it |
 | `smart_last_read_timestamp_seconds` | When the disks were last read |
 
 A disk only has the metrics it reports. Labels are `disk` (such as `sda`),
