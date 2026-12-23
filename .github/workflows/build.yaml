@@ -124,4 +124,10 @@ jobs:
             echo "::error::$IMAGE already exists"
             exit 1
           fi
-          docker push "$IMAGE"
+          # GHCR sometimes fails a push with "unknown blob"; the next try works.
+          for attempt in 1 2 3; do
+            docker push "$IMAGE" && exit 0
+            echo "Push attempt $attempt failed"
+            sleep 10
+          done
+          exit 1
