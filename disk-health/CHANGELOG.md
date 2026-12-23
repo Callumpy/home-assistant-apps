@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
 
 - SSD wear comes from the standard endurance statistic, so it works on any make
   that has it. Older SSDs without it (some Samsungs) no longer show wear.
