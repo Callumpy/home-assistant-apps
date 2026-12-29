@@ -2,7 +2,9 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Keeps the apps current. Patch and minor updates merge on their own once CI passes; majors open a PR labelled 'major' and alert Discord (renovate-major.yaml). Merging releases the app (deploy.yaml).",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "rebaseWhen": "behind-base-branch",
   "platformAutomerge": false,
   "automergeType": "pr",
