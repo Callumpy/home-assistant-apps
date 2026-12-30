@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3.2
+
+- Packages [v1.0.3](https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.3)
+- ⬆️ Update ghcr.io/hassio-addons/base Docker tag to v22.0.1 (#13)
+- chore(adguard): merge upstream changes up to 3ef6374
+
 ## 1.0.3.1
 
 - Packages [v1.0.3](https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.3)
