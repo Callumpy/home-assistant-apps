@@ -14,7 +14,7 @@ upstream:
   path: adguard
   # The last upstream commit merged in. Updated by the sync; don't edit by hand
   # unless you merged upstream's changes yourself.
-  commit: 3ef6374df244d16843367336465b7fb6f7cf3001
+  commit: f58b00e2e4d653bd8cedc36e7304f119ae33e9c7
   # Files upstream has that this app deliberately doesn't.
   ignore:
     - .README.j2
