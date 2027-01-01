@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3.3
+
+- Packages [v1.0.3](https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.3)
+- ⬆️ Update ghcr.io/hassio-addons/base Docker tag to v22.1.0 (#16)
+
 ## 1.0.3.2
 
 - Packages [v1.0.3](https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.3)
